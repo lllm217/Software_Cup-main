@@ -16,6 +16,8 @@ from pathlib import Path
 from fastapi import File, Form, UploadFile
 from fastapi.responses import FileResponse
 from utils import files
+from api.exercise import _judge, _format_answer, _serialize_question, _chapter_bank, _chapter_names, _is_sc
+from agents.question_gen_agent import generate_questions
 
 router = APIRouter(prefix="/api/teacher", tags=["教师端"])
 
@@ -493,3 +495,181 @@ async def delete_material_endpoint(
     files.delete_textbook_file(m.stored_name)
     await crud.delete_material(db, material_id)
     return {"ok": True}
+
+
+class GenerateRequest(BaseModel):
+    teacher_id: str
+    chapter_id: str
+    difficulty: int = 3
+    source: str = "agent"   # agent | bank
+
+
+@router.post("/tests/generate")
+async def generate_test_questions(
+    req: GenerateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_teacher),
+):
+    """一键出题：source=agent 用 Agent 生成；source=bank 直接取章节题库。返回含答案的完整题目（教师预览用）"""
+    chapter_name = _chapter_names(req.chapter_id).get(req.chapter_id, req.chapter_id)
+    course = "软件安全技术" if _is_sc(req.chapter_id) else "人工智能导论"
+
+    if req.source == "bank":
+        bank = [q for q in _chapter_bank(req.chapter_id) if q["chapter_id"] == req.chapter_id]
+        return {"course": course, "source": "bank", "questions": [dict(q) for q in bank]}
+
+    kps = await crud.get_kps_by_chapter(db, req.chapter_id)
+    kp_list = [{"kp_id": k.kp_id, "name": k.name} for k in kps]
+    items = await generate_questions(chapter_name, kp_list, req.difficulty, course)
+    if not items:
+        bank = [q for q in _chapter_bank(req.chapter_id) if q["chapter_id"] == req.chapter_id]
+        return {"course": course, "source": "bank", "questions": [dict(q) for q in bank]}
+    for it in items:
+        it["ex_id"] = f"tg_{uuid.uuid4().hex[:8]}"
+        it["chapter_id"] = req.chapter_id
+    return {"course": course, "source": "agent", "questions": items}
+
+
+class CreateTestRequest(BaseModel):
+    teacher_id: str
+    class_id: str
+    title: str
+    course: str = "人工智能导论"
+    chapter_id: str = None
+    questions: list = []
+    deadline: str = None
+
+
+@router.post("/tests")
+async def create_test(
+    req: CreateTestRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_teacher),
+):
+    """保存/发布测试：questions 为完整题目 JSON（三来源统一结构）"""
+    teacher_id = resolve_teacher_id(req.teacher_id, current_user)
+    if not req.title.strip() or not req.questions:
+        raise HTTPException(status_code=400, detail="标题与题目不能为空")
+    from datetime import datetime
+    deadline = None
+    if req.deadline:
+        try:
+            deadline = datetime.fromisoformat(req.deadline)
+        except ValueError:
+            deadline = None
+    record = await crud.create_teacher_test(
+        db, teacher_id, req.class_id, req.title.strip(), req.course,
+        json.dumps(req.questions, ensure_ascii=False), req.chapter_id, deadline,
+    )
+    return {"id": record.id, "title": record.title, "course": record.course}
+
+
+@router.get("/classes/{class_id}/tests")
+async def list_class_tests(
+    class_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """班级测试列表（不含题目正文）"""
+    tests = await crud.get_tests_by_class(db, class_id)
+    return {"items": [
+        {
+            "id": t.id, "title": t.title, "course": t.course,
+            "create_time": t.create_time.strftime("%Y-%m-%d %H:%M") if t.create_time else "",
+            "deadline": t.deadline.strftime("%Y-%m-%d %H:%M") if t.deadline else "",
+        }
+        for t in tests
+    ]}
+
+
+@router.get("/tests/{test_id}")
+async def get_test(
+    test_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """测试详情 + 题目（不含答案，供学生作答）"""
+    test = await crud.get_teacher_test(db, test_id)
+    if not test:
+        raise HTTPException(status_code=404, detail="测试不存在")
+    questions = json.loads(test.questions) if test.questions else []
+    return {
+        "id": test.id, "title": test.title, "course": test.course,
+        "deadline": test.deadline.strftime("%Y-%m-%d %H:%M") if test.deadline else "",
+        "questions": [_serialize_question(q) for q in questions],
+    }
+
+
+class SubmitTestRequest(BaseModel):
+    student_id: str
+    answers: list = []   # [{"ex_id": str, "student_answer": Any}]
+
+
+@router.post("/tests/{test_id}/submit")
+async def submit_test(
+    test_id: str,
+    req: SubmitTestRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """学生提交测试：服务端判分（编程题不判分），写 TestSubmission"""
+    student_id = resolve_student_id(req.student_id, current_user)
+    test = await crud.get_teacher_test(db, test_id)
+    if not test:
+        raise HTTPException(status_code=404, detail="测试不存在")
+
+    questions = json.loads(test.questions) if test.questions else []
+    answer_map = {a.get("ex_id"): a.get("student_answer") for a in req.answers}
+    judged = [q for q in questions if q["type"] != "编程题"]
+
+    def _has_answer(v) -> bool:
+        return v is not None and v != "" and v != []
+
+    missing = [q["ex_id"] for q in judged if not _has_answer(answer_map.get(q["ex_id"]))]
+    if missing:
+        raise HTTPException(status_code=400, detail="还有题目未作答，请完成全部判分题目后再提交")
+
+    correct = 0
+    wrong = 0
+    detail = []
+    for q in judged:
+        is_correct = _judge(q, answer_map.get(q["ex_id"]))
+        if is_correct:
+            correct += 1
+        else:
+            wrong += 1
+        detail.append({
+            "ex_id": q["ex_id"], "type": q["type"], "is_correct": is_correct,
+            "student_answer": _format_answer(q, answer_map.get(q["ex_id"])),
+            "correct_answer": _format_answer(q, q["answer"]),
+            "analysis": q.get("analysis", ""),
+        })
+
+    total = len(judged)
+    accuracy = round(correct / total * 100, 1) if total else 0.0
+    await crud.upsert_test_submission(
+        db, test_id, student_id, json.dumps(req.answers, ensure_ascii=False),
+        correct, wrong, total, accuracy, json.dumps(detail, ensure_ascii=False),
+    )
+    return {"accuracy": accuracy, "correct": correct, "wrong": wrong, "total": total, "detail": detail}
+
+
+@router.get("/tests/{test_id}/submissions")
+async def test_submissions(
+    test_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """教师查看该测试全体学生成绩"""
+    subs = await crud.get_test_submissions(db, test_id)
+    items = []
+    for s in subs:
+        student = await crud.get_student(db, s.student_id)
+        items.append({
+            "student_id": s.student_id,
+            "student_name": student.student_name if student else s.student_id,
+            "accuracy": s.accuracy, "correct": s.correct_count,
+            "wrong": s.wrong_count, "total": s.total_count,
+            "submitted_at": s.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if s.submitted_at else "",
+        })
+    return {"items": items}
