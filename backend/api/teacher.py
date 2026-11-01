@@ -92,6 +92,8 @@ async def join_class(
     if member:
         if member.status == "approved":
             return {"ok": True, "message": "已在班级中"}
+        if member.status == "rejected":
+            await crud.update_class_member_status(db, cls.id, student_id, "pending")
         return {"ok": True, "message": "已提交申请，等待教师审批"}
     await crud.add_class_member(db, cls.id, student_id, status="pending")
     return {"ok": True, "class_id": cls.id, "class_name": cls.name, "message": "申请已提交，等待教师审批"}
@@ -108,6 +110,10 @@ async def approve_member(
     db: AsyncSession = Depends(get_db),
     current_user: AuthUser = Depends(require_teacher),
 ):
+    teacher_id = resolve_teacher_id(req.teacher_id, current_user)
+    cls = await crud.get_class_by_id(db, class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     await crud.update_class_member_status(db, class_id, student_id, "approved")
     return {"ok": True, "student_id": student_id, "status": "approved"}
 
@@ -119,6 +125,10 @@ async def reject_member(
     db: AsyncSession = Depends(get_db),
     current_user: AuthUser = Depends(require_teacher),
 ):
+    teacher_id = resolve_teacher_id(req.teacher_id, current_user)
+    cls = await crud.get_class_by_id(db, class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     await crud.update_class_member_status(db, class_id, student_id, "rejected")
     return {"ok": True, "student_id": student_id, "status": "rejected"}
 
@@ -131,6 +141,10 @@ async def approve_all_members(
     current_user: AuthUser = Depends(require_teacher),
 ):
     """一键通过全部待审批成员"""
+    teacher_id = resolve_teacher_id(req.teacher_id, current_user)
+    cls = await crud.get_class_by_id(db, class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     members = await crud.get_class_members(db, class_id)
     count = 0
     for m in members:
