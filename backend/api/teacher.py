@@ -548,6 +548,9 @@ async def create_test(
 ):
     """保存/发布测试：questions 为完整题目 JSON（三来源统一结构）"""
     teacher_id = resolve_teacher_id(req.teacher_id, current_user)
+    cls = await crud.get_class_by_id(db, req.class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     if not req.title.strip() or not req.questions:
         raise HTTPException(status_code=400, detail="标题与题目不能为空")
     from datetime import datetime
