@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Card, Button, Typography, Input, message, Space, Tag, Alert } from 'antd'
+import { Card, Button, Typography, Input, message, Space, Tag, Alert, Segmented } from 'antd'
 import { ThunderboltOutlined, UserOutlined, LockOutlined, RocketOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import useStore from '../store/useStore'
@@ -8,7 +8,7 @@ import { login, register } from '../api'
 const { Title, Paragraph, Link } = Typography
 
 export default function HomePage() {
-  const { switchStudent, setToken } = useStore()
+  const { switchStudent, setToken, setRole, setStudentId, setStudentName } = useStore()
   const navigate = useNavigate()
 
   const [mode, setMode] = useState('login') // 'login' | 'register'
@@ -17,6 +17,7 @@ export default function HomePage() {
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [role, setRoleState] = useState('student') // 'student' | 'teacher'
 
   const switchMode = (m) => {
     setMode(m)
@@ -37,9 +38,17 @@ export default function HomePage() {
       const { data } = await login(u, password)
       if (data.success) {
         setToken(data.access_token || '')
-        switchStudent(u)
-        message.success(`欢迎回来，${u}！`)
-        navigate('/main')
+        setRole(data.role || 'student')
+        if (data.role === 'teacher') {
+          setStudentId(data.student_id || ('teacher_' + u))
+          setStudentName(u)
+          message.success(`欢迎回来，${u}老师！`)
+          navigate('/teacher')
+        } else {
+          switchStudent(u)
+          message.success(`欢迎回来，${u}！`)
+          navigate('/main')
+        }
       } else {
         setError(data.message || '登录失败')
       }
@@ -67,7 +76,7 @@ export default function HomePage() {
     setError('')
     setLoading(true)
     try {
-      const { data } = await register(u, password)
+      const { data } = await register(u, password, role)
       if (data.success) {
         message.success('注册成功，请登录')
         switchMode('login')
@@ -110,6 +119,14 @@ export default function HomePage() {
         <Paragraph type="secondary" style={{ fontSize: 14, marginBottom: 20 }}>
           基于大模型的个性化资源生成与学习多智能体系统
         </Paragraph>
+
+        <Segmented
+          block
+          style={{ marginBottom: 12 }}
+          value={role}
+          onChange={setRoleState}
+          options={[{ label: '学生', value: 'student' }, { label: '教师', value: 'teacher' }]}
+        />
 
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Input
