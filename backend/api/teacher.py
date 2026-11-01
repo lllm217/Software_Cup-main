@@ -418,6 +418,9 @@ async def upload_material(
 ):
     """教师上传班级资料（仅文件，复用 utils/files.py 校验）"""
     teacher_id = resolve_teacher_id(teacher_id, current_user)
+    cls = await crud.get_class_by_id(db, class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     title = Path(file.filename or "资料").name.strip() or "资料"
     ext = Path(title).suffix.lstrip(".").lower()
     if not ext or ext not in files.ALLOWED_EXTENSIONS:
@@ -480,9 +483,13 @@ async def delete_material_endpoint(
     current_user: AuthUser = Depends(require_teacher),
 ):
     """教师删除班级资料（同时删除磁盘文件）"""
+    teacher_id = resolve_teacher_id(teacher_id, current_user)
     m = await crud.get_material(db, material_id)
     if not m:
         raise HTTPException(status_code=404, detail="资料不存在")
+    cls = await crud.get_class_by_id(db, m.class_id)
+    if not cls or cls.teacher_id != teacher_id:
+        raise HTTPException(status_code=403, detail="无权操作该班级")
     files.delete_textbook_file(m.stored_name)
     await crud.delete_material(db, material_id)
     return {"ok": True}
