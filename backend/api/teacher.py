@@ -11,6 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_db
 from db import crud
 from utils.security import AuthUser, get_current_user, require_teacher, resolve_student_id, resolve_teacher_id
+import aiofiles
+from pathlib import Path
+from fastapi import File, Form, UploadFile
+from fastapi.responses import FileResponse
+from utils import files
 
 router = APIRouter(prefix="/api/teacher", tags=["教师端"])
 
@@ -391,4 +396,93 @@ async def mark_read(
     """把 peer→reader 的消息标记为已读"""
     reader_id = current_user.student_id or req.reader_id
     await crud.mark_messages_read(db, req.peer_id, reader_id)
+    return {"ok": True}
+
+
+def _serialize_material(m) -> dict:
+    return {
+        "id": m.id, "class_id": m.class_id, "title": m.title,
+        "file_size": m.file_size, "file_type": m.file_type, "kp_id": m.kp_id,
+        "create_time": m.create_time.strftime("%Y-%m-%d %H:%M") if m.create_time else "",
+    }
+
+
+@router.post("/materials")
+async def upload_material(
+    class_id: str = Form(...),
+    teacher_id: str = Form(...),
+    kp_id: str = Form(None),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_teacher),
+):
+    """教师上传班级资料（仅文件，复用 utils/files.py 校验）"""
+    teacher_id = resolve_teacher_id(teacher_id, current_user)
+    title = Path(file.filename or "资料").name.strip() or "资料"
+    ext = Path(title).suffix.lstrip(".").lower()
+    if not ext or ext not in files.ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"不支持的文件类型：{ext or '未知'}")
+
+    files.ensure_upload_dir()
+    stored_name = f"{uuid.uuid4().hex}.{ext}"
+    dest = files.textbook_path(stored_name)
+    size = 0
+    try:
+        async with aiofiles.open(dest, "wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > files.MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="文件过大（上限 50MB）")
+                await out.write(chunk)
+    except Exception:
+        files.delete_textbook_file(stored_name)
+        raise
+
+    record = await crud.create_material(db, class_id, teacher_id, title, stored_name, size, ext, kp_id)
+    return _serialize_material(record)
+
+
+@router.get("/classes/{class_id}/materials")
+async def list_materials(
+    class_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """班级资料列表（教师与学生均可见）"""
+    materials = await crud.get_materials_by_class(db, class_id)
+    return {"items": [_serialize_material(m) for m in materials]}
+
+
+@router.get("/materials/{material_id}/download")
+async def download_material(
+    material_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """下载 / 预览班级资料文件"""
+    m = await crud.get_material(db, material_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="资料不存在")
+    path = files.textbook_path(m.stored_name)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="文件已丢失")
+    return FileResponse(path, filename=m.title, content_disposition_type="inline")
+
+
+@router.delete("/materials/{material_id}")
+async def delete_material_endpoint(
+    material_id: str,
+    teacher_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(require_teacher),
+):
+    """教师删除班级资料（同时删除磁盘文件）"""
+    m = await crud.get_material(db, material_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="资料不存在")
+    files.delete_textbook_file(m.stored_name)
+    await crud.delete_material(db, material_id)
     return {"ok": True}
