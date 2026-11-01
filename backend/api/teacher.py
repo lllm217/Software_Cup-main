@@ -340,6 +340,7 @@ async def list_conversations(
     conv = {}
     for m in received:
         c = conv.setdefault(m.sender_id, {"peer_id": m.sender_id, "unread": 0, "last": m})
+        c["last"] = m
         if not m.is_read:
             c["unread"] += 1
     items = []
