@@ -25,6 +25,7 @@ _MAX_PASSWORD_BYTES = 72
 class RegisterRequest(BaseModel):
     username: str
     password: str
+    role: str = "student"   # student / teacher
 
 
 class LoginRequest(BaseModel):
@@ -66,20 +67,23 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     if existing:
         return {"success": False, "error_code": "username_exists", "message": "该用户名已被注册"}
 
-    student_id = f"student_{username}"
-    await crud.create_user(db, username, _hash_password(password), student_id)
+    role = req.role if req.role in ("student", "teacher") else "student"
+    principal_id = f"{role}_{username}"
+    await crud.create_user(db, username, _hash_password(password), principal_id, role=role)
 
-    # 同步创建学生画像，保证后续学习功能可直接使用该 student_id
-    student = await crud.get_student(db, student_id)
-    if not student:
-        await crud.create_student(db, id=student_id, student_name=username)
+    # 仅学生账号同步创建画像；教师账号无 StudentProfile
+    if role == "student":
+        student = await crud.get_student(db, principal_id)
+        if not student:
+            await crud.create_student(db, id=principal_id, student_name=username)
 
     await db.commit()
     return {
         "success": True,
         "username": username,
-        "student_id": student_id,
-        "access_token": create_access_token(username, student_id),
+        "role": role,
+        "student_id": principal_id,
+        "access_token": create_access_token(username, principal_id, role),
         "token_type": "bearer",
         "message": "注册成功",
     }
@@ -104,8 +108,9 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
     return {
         "success": True,
         "username": username,
+        "role": user.role,
         "student_id": user.student_id,
-        "access_token": create_access_token(username, user.student_id),
+        "access_token": create_access_token(username, user.student_id, user.role),
         "token_type": "bearer",
         "message": "登录成功",
     }
@@ -135,3 +140,13 @@ async def delete_account(
     await crud.delete_user_account(db, username, user.student_id)
     await db.commit()
     return {"success": True, "message": "用户已注销"}
+
+
+async def seed_default_teacher() -> None:
+    """启动时确保存在演示教师账号 teacher / teacher123"""
+    from db.database import async_session_factory
+    async with async_session_factory() as db:
+        existing = await crud.get_user_by_username(db, "teacher")
+        if not existing:
+            await crud.create_user(db, "teacher", _hash_password("teacher123"), "teacher_teacher", role="teacher")
+            await db.commit()

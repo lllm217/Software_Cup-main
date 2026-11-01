@@ -444,9 +444,9 @@ async def get_user_by_username(db: AsyncSession, username: str) -> Optional[User
     return result.scalar_one_or_none()
 
 
-async def create_user(db: AsyncSession, username: str, password_hash: str, student_id: str) -> User:
+async def create_user(db: AsyncSession, username: str, password_hash: str, student_id: str, role: str = "student") -> User:
     """创建用户账号"""
-    user = User(username=username, password_hash=password_hash, student_id=student_id)
+    user = User(username=username, password_hash=password_hash, student_id=student_id, role=role)
     db.add(user)
     await db.flush()
     return user
