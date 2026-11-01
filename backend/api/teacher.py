@@ -328,6 +328,34 @@ async def send_message(
     }
 
 
+@router.get("/messages/conversations")
+async def list_conversations(
+    my_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """教师统一收件箱：按发送者聚合，含未读数"""
+    my_id = current_user.student_id or my_id
+    received = await crud.get_messages_received(db, my_id)
+    conv = {}
+    for m in received:
+        c = conv.setdefault(m.sender_id, {"peer_id": m.sender_id, "unread": 0, "last": m})
+        if not m.is_read:
+            c["unread"] += 1
+    items = []
+    for peer_id, c in conv.items():
+        peer = await crud.get_student(db, peer_id)
+        items.append({
+            "peer_id": peer_id,
+            "peer_name": peer.student_name if peer else peer_id,
+            "unread": c["unread"],
+            "last_content": c["last"].content,
+            "last_time": c["last"].create_time.strftime("%Y-%m-%d %H:%M") if c["last"].create_time else "",
+        })
+    items.sort(key=lambda x: x["last_time"], reverse=True)
+    return {"items": items}
+
+
 @router.get("/messages/{peer_id}")
 async def get_messages(
     peer_id: str,
@@ -363,31 +391,3 @@ async def mark_read(
     reader_id = current_user.student_id or req.reader_id
     await crud.mark_messages_read(db, req.peer_id, reader_id)
     return {"ok": True}
-
-
-@router.get("/messages/conversations")
-async def list_conversations(
-    my_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: AuthUser = Depends(get_current_user),
-):
-    """教师统一收件箱：按发送者聚合，含未读数"""
-    my_id = current_user.student_id or my_id
-    received = await crud.get_messages_received(db, my_id)
-    conv = {}
-    for m in received:
-        c = conv.setdefault(m.sender_id, {"peer_id": m.sender_id, "unread": 0, "last": m})
-        if not m.is_read:
-            c["unread"] += 1
-    items = []
-    for peer_id, c in conv.items():
-        peer = await crud.get_student(db, peer_id)
-        items.append({
-            "peer_id": peer_id,
-            "peer_name": peer.student_name if peer else peer_id,
-            "unread": c["unread"],
-            "last_content": c["last"].content,
-            "last_time": c["last"].create_time.strftime("%Y-%m-%d %H:%M") if c["last"].create_time else "",
-        })
-    items.sort(key=lambda x: x["last_time"], reverse=True)
-    return {"items": items}
