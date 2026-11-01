@@ -168,6 +168,7 @@ class User(Base):
     username = Column(String(100), nullable=False, unique=True, index=True)
     password_hash = Column(String(200), nullable=False)
     student_id = Column(String(100), nullable=False, index=True)  # 关联 student_profile.id
+    role = Column(String(20), default="student", index=True)      # student / teacher
     create_time = Column(DateTime, default=datetime.now)
 
 
@@ -320,3 +321,92 @@ class Textbook(Base):
     file_size = Column(Integer, default=0)             # 字节数
     file_type = Column(String(20), default="")         # 扩展名（小写、不含点）
     create_time = Column(DateTime, default=datetime.now)
+
+
+class Class(Base):
+    """班级表 - 教师创建，学生凭加入码申请加入"""
+    __tablename__ = "class"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    name = Column(String(100), nullable=False)
+    teacher_id = Column(String(100), nullable=False, index=True)  # teacher_<username>
+    course = Column(String(50), default="人工智能导论")
+    join_code = Column(String(10), nullable=False, unique=True)
+    description = Column(Text, default="")
+    create_time = Column(DateTime, default=datetime.now)
+
+
+class ClassMember(Base):
+    """班级成员表 - 学生在某班级的加入状态"""
+    __tablename__ = "class_member"
+    __table_args__ = (
+        UniqueConstraint("class_id", "student_id", name="uq_class_member"),
+    )
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    class_id = Column(String, ForeignKey("class.id"), nullable=False, index=True)
+    student_id = Column(String, ForeignKey("student_profile.id"), nullable=False, index=True)
+    status = Column(String(20), default="pending")  # pending / approved / rejected
+    create_time = Column(DateTime, default=datetime.now)
+
+
+class ClassMessage(Base):
+    """师生私聊消息表"""
+    __tablename__ = "class_message"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    class_id = Column(String(100), nullable=True)   # 会话所属班级（可选）
+    sender_id = Column(String(100), nullable=False, index=True)
+    receiver_id = Column(String(100), nullable=False, index=True)
+    content = Column(Text, nullable=False)
+    is_read = Column(Boolean, default=False)
+    create_time = Column(DateTime, default=datetime.now)
+
+
+class ClassMaterial(Base):
+    """班级资料表 - 教师上传文件，归属班级"""
+    __tablename__ = "class_material"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    class_id = Column(String, ForeignKey("class.id"), nullable=False, index=True)
+    teacher_id = Column(String(100), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    stored_name = Column(String(255), nullable=False)
+    file_size = Column(Integer, default=0)
+    file_type = Column(String(20), default="")
+    kp_id = Column(String(100), nullable=True)      # 可选：关联知识点
+    create_time = Column(DateTime, default=datetime.now)
+
+
+class TeacherTest(Base):
+    """教师发布的测试 - 完整题目 JSON 存 questions"""
+    __tablename__ = "teacher_test"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    teacher_id = Column(String(100), nullable=False, index=True)
+    class_id = Column(String, ForeignKey("class.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    course = Column(String(50), default="人工智能导论")
+    chapter_id = Column(String(100), nullable=True)
+    questions = Column(Text, default="")            # 完整题目 JSON 数组
+    deadline = Column(DateTime, nullable=True)
+    create_time = Column(DateTime, default=datetime.now)
+
+
+class TestSubmission(Base):
+    """教师测试提交/成绩表 - 每生每测试一条（重复提交覆盖）"""
+    __tablename__ = "test_submission"
+    __table_args__ = (
+        UniqueConstraint("test_id", "student_id", name="uq_test_submission"),
+    )
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    test_id = Column(String, ForeignKey("teacher_test.id"), nullable=False, index=True)
+    student_id = Column(String, ForeignKey("student_profile.id"), nullable=False, index=True)
+    answers = Column(Text, default="")              # 学生作答 JSON
+    correct_count = Column(Integer, default=0)
+    wrong_count = Column(Integer, default=0)
+    total_count = Column(Integer, default=0)
+    accuracy = Column(Float, default=0.0)
+    detail = Column(Text, default="")               # 逐题明细 JSON
+    submitted_at = Column(DateTime, default=datetime.now)
