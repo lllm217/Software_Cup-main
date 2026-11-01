@@ -69,6 +69,8 @@ async def generate_questions(chapter_name: str, kps: List[Dict], difficulty: int
     allowed = {"单选题", "判断题", "多选题", "编程题"}
     result = []
     for it in _parse_list(reply):
+        if not isinstance(it, dict):
+            continue
         t = str(it.get("type") or "")
         if t not in allowed:
             continue
