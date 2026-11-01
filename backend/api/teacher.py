@@ -278,6 +278,9 @@ async def student_detail(
     current_user: AuthUser = Depends(get_current_user),
 ):
     """单生详情：6 维画像 + 各章掌握度"""
+    cls = await crud.get_class_by_id(db, class_id)
+    if not cls:
+        raise HTTPException(status_code=404, detail="班级不存在")
     student = await crud.get_student(db, student_id)
     if not student:
         raise HTTPException(status_code=404, detail="学生不存在")
