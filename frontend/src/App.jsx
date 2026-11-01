@@ -17,6 +17,10 @@ import ExercisePage from './pages/ExercisePage'
 import KnowledgeGraphPage from './pages/KnowledgeGraphPage'
 import ReportPage from './pages/ReportPage'
 import ProfilePage from './pages/ProfilePage'
+import TeacherSidebar from './components/TeacherSidebar'
+import TeacherDashboard from './pages/teacher/TeacherDashboard'
+import ClassDetail from './pages/teacher/ClassDetail'
+import MessageInbox from './pages/teacher/MessageInbox'
 
 const { Header, Content, Sider } = Layout
 
@@ -168,6 +172,34 @@ function AppLayout() {
   )
 }
 
+function TeacherLayout() {
+  const role = useStore((s) => s.role)
+  if (role !== 'teacher') return <Navigate to="/" replace />
+  return (
+    <Layout style={{ minHeight: '100vh', background: '#F5F7FA' }}>
+      <Sider width={220} style={{ background: 'rgba(255,255,255,0.85)', borderRight: '1px solid rgba(0,0,0,0.08)' }}>
+        <TeacherSidebar />
+      </Sider>
+      <Layout style={{ background: 'transparent' }}>
+        <Header style={{ display: 'flex', alignItems: 'center', padding: '0 24px', height: 64, background: 'rgba(255,255,255,0.6)', borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
+          <Space size={12}>
+            <ThunderboltOutlined style={{ fontSize: 22, color: '#0EA5E9' }} />
+            <span style={{ fontSize: 18, fontWeight: 800 }}>智育万象 · 教师端</span>
+          </Space>
+        </Header>
+        <Content style={{ padding: '20px 24px', height: 'calc(100vh - 64px)', overflow: 'auto' }}>
+          <Routes>
+            <Route path="/" element={<TeacherDashboard />} />
+            <Route path="class/:id" element={<ClassDetail />} />
+            <Route path="messages" element={<MessageInbox />} />
+            <Route path="*" element={<Navigate to="/teacher" replace />} />
+          </Routes>
+        </Content>
+      </Layout>
+    </Layout>
+  )
+}
+
 function LoginEntry() {
   const navigate = useNavigate()
   return (
@@ -186,6 +218,7 @@ export default function App() {
         <Route path="/login" element={<LoginEntry />} />
         <Route path="/accessibility" element={<AccessiblePage />} />
         <Route path="/accessibility/complete" element={<AccessibilityCompletePage />} />
+        <Route path="/teacher/*" element={<TeacherLayout />} />
         <Route path="*" element={<AppLayout />} />
       </Routes>
     </HashRouter>

@@ -7,6 +7,7 @@ import {
   ShareAltOutlined,
   ProfileOutlined,
   UserOutlined,
+  TeamOutlined,
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useStore from '../store/useStore'
@@ -18,6 +19,7 @@ const MENU_ITEMS = [
   { key: '/knowledge-graph', icon: <ShareAltOutlined />, label: '知识航图' },
   { key: '/report', icon: <ProfileOutlined />, label: '学习档案' },
   { key: '/profile', icon: <UserOutlined />, label: '个人资料' },
+  { key: '/my-classes', icon: <TeamOutlined />, label: '我的班级' },
 ]
 
 export default function Sidebar() {
