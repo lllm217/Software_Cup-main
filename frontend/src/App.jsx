@@ -17,6 +17,7 @@ import ExercisePage from './pages/ExercisePage'
 import KnowledgeGraphPage from './pages/KnowledgeGraphPage'
 import ReportPage from './pages/ReportPage'
 import ProfilePage from './pages/ProfilePage'
+import MyClassesPage from './pages/MyClassesPage'
 import TeacherSidebar from './components/TeacherSidebar'
 import TeacherDashboard from './pages/teacher/TeacherDashboard'
 import ClassDetail from './pages/teacher/ClassDetail'
@@ -162,6 +163,7 @@ function AppLayout() {
             <Route path="/knowledge-graph" element={<RequireAuth><KnowledgeGraphPage /></RequireAuth>} />
             <Route path="/report" element={<RequireAuth><ReportPage /></RequireAuth>} />
             <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+            <Route path="/my-classes" element={<RequireAuth><MyClassesPage /></RequireAuth>} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </Content>
