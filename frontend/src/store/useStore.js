@@ -79,6 +79,17 @@ const useStore = create((set, get) => ({
     set({ registerDate: date })
   },
 
+  // ============ 教师（学校）端 ============
+  role: localStorage.getItem('role') || '',
+  setRole: (r) => {
+    localStorage.setItem('role', r)
+    set({ role: r })
+  },
+  myClasses: [],
+  setMyClasses: (c) => set({ myClasses: c }),
+  pendingClassId: null,
+  setPendingClassId: (id) => set({ pendingClassId: id }),
+
   // 切换学生账号（同时更新总控面板用户名）
   switchStudent: (name) => {
     const studentId = 'student_' + name

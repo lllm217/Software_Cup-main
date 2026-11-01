@@ -36,8 +36,8 @@ api.interceptors.response.use(
 export const login = (username, password) =>
   api.post('/auth/login', { username, password })
 
-export const register = (username, password) =>
-  api.post('/auth/register', { username, password })
+export const register = (username, password, role = 'student') =>
+  api.post('/auth/register', { username, password, role })
 
 // 注销用户账号（删除用户及全部数据，不可撤回）
 export const deleteAccount = (username) =>
@@ -313,5 +313,83 @@ export const getEvaluationHistory = (studentId) =>
 // 最近一次评估
 export const getLatestEvaluation = (studentId) =>
   api.get(`/qa/evaluation/latest/${studentId}`)
+
+// ============================================================
+// 教师端：班级 / 私信 / 资料 / 测试
+// ============================================================
+export const createClass = (teacherId, name, course, description) =>
+  api.post('/teacher/classes', { teacher_id: teacherId, name, course, description })
+
+export const getTeacherClasses = (teacherId) =>
+  api.get('/teacher/classes', { params: { teacher_id: teacherId } })
+
+export const getClassMembers = (classId) =>
+  api.get(`/teacher/classes/${classId}/members`)
+
+export const joinClass = (studentId, joinCode) =>
+  api.post('/teacher/classes/join', { student_id: studentId, join_code: joinCode })
+
+export const reviewMember = (classId, studentId, action, teacherId) =>
+  api.post(`/teacher/classes/${classId}/members/${studentId}/${action}`, { teacher_id: teacherId })
+
+export const approveAllMembers = (classId, teacherId) =>
+  api.post(`/teacher/classes/${classId}/members/approve_all`, { teacher_id: teacherId })
+
+export const getMyClasses = (studentId) =>
+  api.get('/teacher/my_classes', { params: { student_id: studentId } })
+
+export const getClassStudents = (classId) =>
+  api.get(`/teacher/classes/${classId}/students`)
+
+export const getClassStats = (classId) =>
+  api.get(`/teacher/classes/${classId}/stats`)
+
+export const getStudentDetail = (classId, studentId) =>
+  api.get(`/teacher/classes/${classId}/students/${studentId}/detail`)
+
+export const sendMessage = (senderId, receiverId, content, classId) =>
+  api.post('/teacher/messages', { sender_id: senderId, receiver_id: receiverId, content, class_id: classId })
+
+export const getMessages = (myId, peerId) =>
+  api.get(`/teacher/messages/${peerId}`, { params: { my_id: myId } })
+
+export const markMessagesRead = (readerId, peerId) =>
+  api.post('/teacher/messages/read', { reader_id: readerId, peer_id: peerId })
+
+export const getConversations = (myId) =>
+  api.get('/teacher/messages/conversations', { params: { my_id: myId } })
+
+export const uploadMaterial = (classId, teacherId, file, kpId) => {
+  const form = new FormData()
+  form.append('class_id', classId)
+  form.append('teacher_id', teacherId)
+  form.append('file', file)
+  if (kpId) form.append('kp_id', kpId)
+  return api.post('/teacher/materials', form)
+}
+
+export const getClassMaterials = (classId) =>
+  api.get(`/teacher/classes/${classId}/materials`)
+
+export const deleteMaterial = (materialId, teacherId) =>
+  api.delete(`/teacher/materials/${materialId}`, { params: { teacher_id: teacherId } })
+
+export const generateTestQuestions = (teacherId, chapterId, difficulty = 3, source = 'agent') =>
+  api.post('/teacher/tests/generate', { teacher_id: teacherId, chapter_id: chapterId, difficulty, source })
+
+export const publishTest = (payload) =>
+  api.post('/teacher/tests', payload)
+
+export const getClassTests = (classId) =>
+  api.get(`/teacher/classes/${classId}/tests`)
+
+export const getTeacherTest = (testId) =>
+  api.get(`/teacher/tests/${testId}`)
+
+export const submitTeacherTest = (studentId, testId, answers) =>
+  api.post(`/teacher/tests/${testId}/submit`, { student_id: studentId, answers })
+
+export const getTestSubmissions = (testId) =>
+  api.get(`/teacher/tests/${testId}/submissions`)
 
 export default api
