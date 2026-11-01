@@ -9,7 +9,7 @@ from db.database import init_db
 from kg.kg_data import init_kg_data
 from rag.chroma_client import init_rag_data, chroma_client
 from utils.exceptions import global_exception_handler
-from api import chat, resource, path, kg_api, auth, report, exercise, questionnaire, qa, profile, accessibility
+from api import chat, resource, path, kg_api, auth, report, exercise, questionnaire, qa, profile, accessibility, teacher
 
 
 async def _init_rag_background():
@@ -32,6 +32,11 @@ async def lifespan(app: FastAPI):
     # 初始化数据库
     await init_db()
     print("[OK] 数据库表初始化完成")
+
+    # 种子演示教师账号
+    from api.auth import seed_default_teacher
+    await seed_default_teacher()
+    print("[OK] 演示教师账号就绪: teacher / teacher123")
 
     # 初始化知识图谱数据
     from db.database import async_session_factory
@@ -79,6 +84,7 @@ app.include_router(questionnaire.router)
 app.include_router(qa.router)
 app.include_router(profile.router)
 app.include_router(accessibility.router)
+app.include_router(teacher.router)
 
 
 @app.get("/")
