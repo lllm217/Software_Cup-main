@@ -301,3 +301,93 @@ async def student_detail(
             for m in masteries
         ],
     }
+
+
+class SendMessageRequest(BaseModel):
+    sender_id: str
+    receiver_id: str
+    content: str
+    class_id: str = None
+
+
+@router.post("/messages")
+async def send_message(
+    req: SendMessageRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """发送私信；开启鉴权时以 token 身份为准（防伪造 sender）"""
+    sender_id = current_user.student_id or req.sender_id
+    if not (req.content or "").strip():
+        raise HTTPException(status_code=400, detail="消息不能为空")
+    record = await crud.add_message(db, sender_id, req.receiver_id, req.content.strip(), req.class_id)
+    return {
+        "id": record.id, "sender_id": record.sender_id, "receiver_id": record.receiver_id,
+        "content": record.content, "is_read": record.is_read,
+        "create_time": record.create_time.strftime("%Y-%m-%d %H:%M:%S") if record.create_time else "",
+    }
+
+
+@router.get("/messages/{peer_id}")
+async def get_messages(
+    peer_id: str,
+    my_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """当前用户与 peer 的消息记录（时间正序）"""
+    my_id = current_user.student_id or my_id
+    msgs = await crud.get_messages_between(db, my_id, peer_id)
+    return {"items": [
+        {
+            "id": m.id, "sender_id": m.sender_id, "receiver_id": m.receiver_id,
+            "content": m.content, "is_read": m.is_read,
+            "create_time": m.create_time.strftime("%Y-%m-%d %H:%M:%S") if m.create_time else "",
+        }
+        for m in msgs
+    ]}
+
+
+class ReadRequest(BaseModel):
+    reader_id: str
+    peer_id: str
+
+
+@router.post("/messages/read")
+async def mark_read(
+    req: ReadRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """把 peer→reader 的消息标记为已读"""
+    reader_id = current_user.student_id or req.reader_id
+    await crud.mark_messages_read(db, req.peer_id, reader_id)
+    return {"ok": True}
+
+
+@router.get("/messages/conversations")
+async def list_conversations(
+    my_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+):
+    """教师统一收件箱：按发送者聚合，含未读数"""
+    my_id = current_user.student_id or my_id
+    received = await crud.get_messages_received(db, my_id)
+    conv = {}
+    for m in received:
+        c = conv.setdefault(m.sender_id, {"peer_id": m.sender_id, "unread": 0, "last": m})
+        if not m.is_read:
+            c["unread"] += 1
+    items = []
+    for peer_id, c in conv.items():
+        peer = await crud.get_student(db, peer_id)
+        items.append({
+            "peer_id": peer_id,
+            "peer_name": peer.student_name if peer else peer_id,
+            "unread": c["unread"],
+            "last_content": c["last"].content,
+            "last_time": c["last"].create_time.strftime("%Y-%m-%d %H:%M") if c["last"].create_time else "",
+        })
+    items.sort(key=lambda x: x["last_time"], reverse=True)
+    return {"items": items}
