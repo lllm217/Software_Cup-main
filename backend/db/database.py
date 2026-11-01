@@ -77,6 +77,12 @@ def _migrate_schema(sync_conn):
         if old_uc:
             _rebuild_study_setting(sync_conn)
 
+    # user 表补充 role 列（旧库升级；新库由 create_all 直接建出）
+    if "user" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("user")}
+        if "role" not in cols:
+            sync_conn.execute(text("ALTER TABLE user ADD COLUMN role VARCHAR(20) DEFAULT 'student'"))
+
 
 def _rebuild_study_setting(sync_conn):
     """重建 study_setting 表：去掉旧的 UNIQUE(student_id) 约束，改为 (student_id, course)"""
