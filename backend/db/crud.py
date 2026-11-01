@@ -3,14 +3,15 @@
 """
 import json
 from typing import Optional, List
-from sqlalchemy import select, update, and_
+from sqlalchemy import select, update, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from db.models import (
     StudentProfile, KnowledgePoint, KpDependency,
     StudentMastery, LearningResource, ChatRecord, ProfileHistory,
     User, AnswerRecord, QuestionnaireResult, QaMessage, EvaluationRecord,
     ChapterTest, ChapterTestHistory, StudySetting, PomodoroSession, ReviewRecord,
-    Textbook, CourseProfile
+    Textbook, CourseProfile,
+    Class, ClassMember, ClassMessage, ClassMaterial, TeacherTest, TestSubmission,
 )
 
 
@@ -735,3 +736,214 @@ async def delete_textbook(db: AsyncSession, textbook_id: str) -> None:
     from sqlalchemy import delete
     await db.execute(delete(Textbook).where(Textbook.id == textbook_id))
     await db.flush()
+
+
+# ==================== 班级 / 成员 CRUD ====================
+
+async def create_class(db: AsyncSession, name: str, teacher_id: str, course: str, join_code: str, description: str = "") -> Class:
+    record = Class(name=name, teacher_id=teacher_id, course=course, join_code=join_code, description=description)
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_classes_by_teacher(db: AsyncSession, teacher_id: str) -> List[Class]:
+    result = await db.execute(
+        select(Class).where(Class.teacher_id == teacher_id).order_by(Class.create_time.desc())
+    )
+    return result.scalars().all()
+
+
+async def get_class_by_id(db: AsyncSession, class_id: str) -> Optional[Class]:
+    result = await db.execute(select(Class).where(Class.id == class_id))
+    return result.scalar_one_or_none()
+
+
+async def get_class_by_join_code(db: AsyncSession, join_code: str) -> Optional[Class]:
+    result = await db.execute(select(Class).where(Class.join_code == join_code))
+    return result.scalar_one_or_none()
+
+
+async def add_class_member(db: AsyncSession, class_id: str, student_id: str, status: str = "pending") -> ClassMember:
+    record = ClassMember(class_id=class_id, student_id=student_id, status=status)
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_class_member(db: AsyncSession, class_id: str, student_id: str) -> Optional[ClassMember]:
+    result = await db.execute(
+        select(ClassMember).where(and_(
+            ClassMember.class_id == class_id,
+            ClassMember.student_id == student_id,
+        ))
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_class_members(db: AsyncSession, class_id: str) -> List[ClassMember]:
+    result = await db.execute(select(ClassMember).where(ClassMember.class_id == class_id))
+    return result.scalars().all()
+
+
+async def update_class_member_status(db: AsyncSession, class_id: str, student_id: str, status: str) -> None:
+    await db.execute(
+        update(ClassMember)
+        .where(and_(ClassMember.class_id == class_id, ClassMember.student_id == student_id))
+        .values(status=status)
+    )
+    await db.flush()
+
+
+async def get_classes_by_student(db: AsyncSession, student_id: str, status: str = "approved") -> List[ClassMember]:
+    result = await db.execute(
+        select(ClassMember).where(and_(
+            ClassMember.student_id == student_id,
+            ClassMember.status == status,
+        ))
+    )
+    return result.scalars().all()
+
+
+# ==================== 师生私信 CRUD ====================
+
+async def add_message(db: AsyncSession, sender_id: str, receiver_id: str, content: str, class_id: str = None) -> ClassMessage:
+    record = ClassMessage(sender_id=sender_id, receiver_id=receiver_id, content=content, class_id=class_id)
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_messages_between(db: AsyncSession, a: str, b: str) -> List[ClassMessage]:
+    result = await db.execute(
+        select(ClassMessage).where(
+            or_(
+                and_(ClassMessage.sender_id == a, ClassMessage.receiver_id == b),
+                and_(ClassMessage.sender_id == b, ClassMessage.receiver_id == a),
+            )
+        ).order_by(ClassMessage.create_time.asc())
+    )
+    return result.scalars().all()
+
+
+async def get_messages_received(db: AsyncSession, receiver_id: str) -> List[ClassMessage]:
+    result = await db.execute(
+        select(ClassMessage).where(ClassMessage.receiver_id == receiver_id).order_by(ClassMessage.create_time.asc())
+    )
+    return result.scalars().all()
+
+
+async def mark_messages_read(db: AsyncSession, sender_id: str, receiver_id: str) -> None:
+    await db.execute(
+        update(ClassMessage)
+        .where(and_(
+            ClassMessage.sender_id == sender_id,
+            ClassMessage.receiver_id == receiver_id,
+            ClassMessage.is_read == False,  # noqa: E712
+        ))
+        .values(is_read=True)
+    )
+    await db.flush()
+
+
+# ==================== 班级资料 CRUD ====================
+
+async def create_material(
+    db: AsyncSession, class_id: str, teacher_id: str, title: str,
+    stored_name: str, file_size: int, file_type: str, kp_id: str = None,
+) -> ClassMaterial:
+    record = ClassMaterial(
+        class_id=class_id, teacher_id=teacher_id, title=title,
+        stored_name=stored_name, file_size=file_size, file_type=file_type, kp_id=kp_id,
+    )
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_materials_by_class(db: AsyncSession, class_id: str) -> List[ClassMaterial]:
+    result = await db.execute(
+        select(ClassMaterial).where(ClassMaterial.class_id == class_id).order_by(ClassMaterial.create_time.desc())
+    )
+    return result.scalars().all()
+
+
+async def get_material(db: AsyncSession, material_id: str) -> Optional[ClassMaterial]:
+    result = await db.execute(select(ClassMaterial).where(ClassMaterial.id == material_id))
+    return result.scalar_one_or_none()
+
+
+async def delete_material(db: AsyncSession, material_id: str) -> None:
+    from sqlalchemy import delete
+    await db.execute(delete(ClassMaterial).where(ClassMaterial.id == material_id))
+    await db.flush()
+
+
+# ==================== 教师测试 / 提交 CRUD ====================
+
+async def create_teacher_test(
+    db: AsyncSession, teacher_id: str, class_id: str, title: str,
+    course: str, questions: str, chapter_id: str = None, deadline=None,
+) -> TeacherTest:
+    record = TeacherTest(
+        teacher_id=teacher_id, class_id=class_id, title=title,
+        course=course, questions=questions, chapter_id=chapter_id, deadline=deadline,
+    )
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_tests_by_class(db: AsyncSession, class_id: str) -> List[TeacherTest]:
+    result = await db.execute(
+        select(TeacherTest).where(TeacherTest.class_id == class_id).order_by(TeacherTest.create_time.desc())
+    )
+    return result.scalars().all()
+
+
+async def get_teacher_test(db: AsyncSession, test_id: str) -> Optional[TeacherTest]:
+    result = await db.execute(select(TeacherTest).where(TeacherTest.id == test_id))
+    return result.scalar_one_or_none()
+
+
+async def get_test_submission(db: AsyncSession, test_id: str, student_id: str) -> Optional[TestSubmission]:
+    result = await db.execute(
+        select(TestSubmission).where(and_(
+            TestSubmission.test_id == test_id,
+            TestSubmission.student_id == student_id,
+        ))
+    )
+    return result.scalar_one_or_none()
+
+
+async def upsert_test_submission(
+    db: AsyncSession, test_id: str, student_id: str, answers: str,
+    correct_count: int, wrong_count: int, total_count: int, accuracy: float, detail: str,
+) -> TestSubmission:
+    from datetime import datetime
+    existing = await get_test_submission(db, test_id, student_id)
+    if existing:
+        existing.answers = answers
+        existing.correct_count = correct_count
+        existing.wrong_count = wrong_count
+        existing.total_count = total_count
+        existing.accuracy = accuracy
+        existing.detail = detail
+        existing.submitted_at = datetime.now()
+        await db.flush()
+        return existing
+    record = TestSubmission(
+        test_id=test_id, student_id=student_id, answers=answers,
+        correct_count=correct_count, wrong_count=wrong_count,
+        total_count=total_count, accuracy=accuracy, detail=detail,
+    )
+    db.add(record)
+    await db.flush()
+    return record
+
+
+async def get_test_submissions(db: AsyncSession, test_id: str) -> List[TestSubmission]:
+    result = await db.execute(
+        select(TestSubmission).where(TestSubmission.test_id == test_id).order_by(TestSubmission.submitted_at.desc())
+    )
+    return result.scalars().all()
