@@ -392,4 +392,31 @@ export const submitTeacherTest = (studentId, testId, answers) =>
 export const getTestSubmissions = (testId) =>
   api.get(`/teacher/tests/${testId}/submissions`)
 
+// ============================================================
+// 人脸登录
+// ============================================================
+// 人脸登录（multipart：username + 人脸照片）
+export const faceLogin = (username, file) => {
+  const form = new FormData()
+  form.append('username', username)
+  form.append('file', file, 'face.jpg')
+  return api.post('/auth/face-login', form)
+}
+
+// 录入/重录人脸（files 为 3~5 张 JPEG Blob；username 在 AUTH_ENABLED=false 时兜底）
+export const faceEnroll = (files, username) => {
+  const form = new FormData()
+  files.forEach((f, i) => form.append('files', f, `face_${i}.jpg`))
+  if (username) form.append('username', username)
+  return api.post('/auth/face-enroll', form)
+}
+
+// 删除当前用户的人脸模板
+export const faceUnbind = (username) =>
+  api.delete('/auth/face-enroll', { params: { username } })
+
+// 查询用户是否已录入人脸
+export const faceStatus = (username) =>
+  api.get(`/auth/face-status/${encodeURIComponent(username)}`)
+
 export default api
