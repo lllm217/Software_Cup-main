@@ -28,6 +28,7 @@ import {
   getCourseProgress, getEvaluationHistory, deleteAccount, resetStudent,
   uploadTextbook, getTextbooks, deleteTextbook, switchCourse,
 } from '../api'
+import FaceEnrollCard from '../components/FaceEnrollCard'
 
 const { Text, Title } = Typography
 
@@ -633,6 +634,11 @@ export default function ProfilePage() {
           })}
         </div>
       </Card>
+
+      {/* 人脸登录（录入 / 重录 / 解绑） */}
+      <div style={{ marginTop: 16 }}>
+        <FaceEnrollCard username={user.name} />
+      </div>
 
       {/* 账号管理 */}
       <Card title="账号管理" style={{ borderRadius: 14, marginTop: 16 }}>

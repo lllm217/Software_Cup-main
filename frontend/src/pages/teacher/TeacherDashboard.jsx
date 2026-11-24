@@ -4,10 +4,12 @@ import { PlusOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
 import { getTeacherClasses, createClass } from '../../api'
+import FaceEnrollCard from '../../components/FaceEnrollCard'
 
 export default function TeacherDashboard() {
   const navigate = useNavigate()
   const teacherId = useStore((s) => s.studentId)
+  const username = useStore((s) => s.user.name)
   const [classes, setClasses] = useState([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
@@ -59,6 +61,9 @@ export default function TeacherDashboard() {
           ))}
         </div>
       )}
+      <div style={{ marginTop: 16 }}>
+        <FaceEnrollCard username={username} />
+      </div>
       <Modal title="创建班级" open={open} onOk={handleCreate} onCancel={() => setOpen(false)}>
         <Space direction="vertical" style={{ width: '100%' }}>
           <Input placeholder="班级名" value={name} onChange={(e) => setName(e.target.value)} />
