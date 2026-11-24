@@ -2,7 +2,9 @@
 FROM python:3.10-slim
 
 # insightface 需 gcc/g++ 编译 Cython 扩展；opencv 运行需 libgl
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# deb.debian.org 直连易 502，改用国内 Aliyun 镜像（trixie 源在 deb822 格式的 .sources 文件）
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update && apt-get install -y --no-install-recommends \
         build-essential libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
