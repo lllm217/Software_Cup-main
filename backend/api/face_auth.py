@@ -72,7 +72,7 @@ async def face_login(
                 files={"file": (file.filename or "face.jpg", img, file.content_type or "image/jpeg")},
             )
             result = resp.json()
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
 
     if not result.get("success"):
@@ -81,7 +81,7 @@ async def face_login(
 
     if not result.get("matched"):
         return {"success": False, "error_code": "face_mismatch",
-                "message": f"人脸比对未通过（相似度 {result['similarity']:.3f} < 阈值 {result['threshold']:.2f}）"}
+                "message": f"人脸比对未通过（相似度 {result.get('similarity', 0.0):.3f} < 阈值 {result.get('threshold', 0.0):.2f}）"}
 
     return {
         "success": True,
@@ -132,7 +132,7 @@ async def face_enroll(
                 files=payload,
             )
             result = resp.json()
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
 
     return result
@@ -156,7 +156,7 @@ async def face_unbind(
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.delete(f"{FACE_SERVICE_URL}/face/enroll/{target}")
             return resp.json()
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
 
 
@@ -167,5 +167,5 @@ async def face_status(username: str):
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(f"{FACE_SERVICE_URL}/face/status/{username.strip()}")
             return resp.json()
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         return {"enrolled": False, "error_code": "face_service_down"}
