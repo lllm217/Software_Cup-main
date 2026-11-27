@@ -419,4 +419,19 @@ export const faceUnbind = (username) =>
 export const faceStatus = (username) =>
   api.get(`/auth/face-status/${encodeURIComponent(username)}`)
 
+// ============================================================
+// 残障模式刷脸登录/注册（1:N 识别，无需用户名）
+// ============================================================
+export const faceLoginAccessibility = (file) => {
+  const form = new FormData()
+  form.append('file', file, 'face.jpg')
+  return api.post('/accessibility/face-login', form)
+}
+
+export const faceRegisterAccessibility = (file) => {
+  const form = new FormData()
+  form.append('file', file, 'face.jpg')
+  return api.post('/accessibility/face-register', form)
+}
+
 export default api

@@ -10,6 +10,7 @@ import HomePage from './pages/HomePage'
 import ProfileModePage from './pages/ProfileModePage'
 import AccessiblePage from './pages/AccessiblePage'
 import AccessibilityCompletePage from './pages/AccessibilityCompletePage'
+import AccessibleFaceLoginPage from './pages/AccessibleFaceLoginPage'
 import { Button } from 'antd'
 import DashboardPage from './pages/DashboardPage'
 import MainPage from './pages/MainPage'
@@ -219,6 +220,7 @@ export default function App() {
         <Route path="/" element={<ProfileModePage />} />
         <Route path="/login" element={<LoginEntry />} />
         <Route path="/accessibility" element={<AccessiblePage />} />
+        <Route path="/accessibility/login" element={<AccessibleFaceLoginPage />} />
         <Route path="/accessibility/complete" element={<AccessibilityCompletePage />} />
         <Route path="/teacher/*" element={<TeacherLayout />} />
         <Route path="*" element={<AppLayout />} />

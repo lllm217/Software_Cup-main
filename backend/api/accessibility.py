@@ -1,10 +1,14 @@
-"""Guest onboarding -> real questionnaire profile -> one-use main-app handoff."""
+"""Guest onboarding -> real questionnaire profile -> one-use main-app handoff.
+
+残障模式刷脸登录：POST /face-login（1:N 识别）、POST /face-register（建号+录入）。
+"""
 import json
 import secrets
 import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+import httpx
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +19,11 @@ from utils.security import create_access_token, decode_access_token
 from config import settings
 
 router = APIRouter(prefix="/api/accessibility", tags=["六题画像"])
+
+# 人脸服务地址（服务仅监听本机）
+FACE_SERVICE_URL = "http://127.0.0.1:8100"
+# 单张图片大小上限（与人脸服务 MAX_UPLOAD_MB 一致）
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 # Single-worker local deployment. Expiring tickets contain no user data in URL.
 _handoffs = {}
 
@@ -97,3 +106,94 @@ async def exchange_handoff(req: HandoffRequest, db: AsyncSession = Depends(get_d
             "profile": json.loads(record.derived), "summary": record.summary,
             "completed": True,
             "register_date": student.create_time.strftime("%Y-%m-%d")}
+
+
+@router.post("/face-login")
+async def face_login(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """残障模式刷脸登录（1:N 识别，无需用户名）。
+
+    命中返回该 accessible_ 学生身份 + JWT；未命中返回 face_not_found（前端弹窗提示去注册）。
+    """
+    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+        return {"success": False, "error_code": "invalid_input", "message": "图片超过 5MB 上限"}
+    img = await file.read()
+    if not img:
+        return {"success": False, "error_code": "invalid_input", "message": "人脸图片为空"}
+
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(
+                f"{FACE_SERVICE_URL}/face/identify",
+                files={"file": (file.filename or "face.jpg", img, file.content_type or "image/jpeg")},
+            )
+            result = resp.json()
+    except (httpx.HTTPError, ValueError):
+        return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
+
+    if not result.get("success") or not result.get("matched"):
+        return {"success": False, "error_code": "face_not_found",
+                "message": "未识别到你的身份，请先到注册入口录入人脸"}
+
+    student_id = result.get("username")
+    student = await crud.get_student(db, student_id) if student_id else None
+    if not student:
+        return {"success": False, "error_code": "face_not_found",
+                "message": "未识别到你的身份，请先到注册入口录入人脸"}
+
+    record = await crud.get_questionnaire(db, student_id)
+    already_profiled = record is not None
+    resp = {
+        "success": True,
+        "student_id": student_id,
+        "student_name": student.student_name,
+        "access_token": create_access_token(student.student_name, student_id),
+        "already_profiled": already_profiled,
+    }
+    if already_profiled:
+        resp["profile"] = json.loads(record.derived) if record.derived else {}
+        resp["register_date"] = student.create_time.strftime("%Y-%m-%d")
+    return resp
+
+
+@router.post("/face-register")
+async def face_register(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """残障模式刷脸注册：建号 accessible_<hex> + 录入人脸（单张），返回身份 + JWT。"""
+    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+        return {"success": False, "error_code": "invalid_input", "message": "图片超过 5MB 上限"}
+    img = await file.read()
+    if not img:
+        return {"success": False, "error_code": "invalid_input", "message": "人脸图片为空"}
+
+    student_id = "accessible_" + secrets.token_hex(16)
+    name = "学习者" + student_id[-4:]
+    await crud.create_student(db, id=student_id, student_name=name)
+
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                f"{FACE_SERVICE_URL}/face/enroll",
+                data={"username": student_id},
+                files=[("files", (file.filename or "face.jpg", img, file.content_type or "image/jpeg"))],
+            )
+            result = resp.json()
+    except (httpx.HTTPError, ValueError):
+        return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
+
+    if not result.get("success"):
+        return {"success": False, "error_code": result.get("error_code", "face_error"),
+                "message": result.get("message", "人脸录入失败")}
+
+    await db.commit()
+    return {
+        "success": True,
+        "student_id": student_id,
+        "student_name": name,
+        "access_token": create_access_token(name, student_id),
+        "already_profiled": False,
+    }

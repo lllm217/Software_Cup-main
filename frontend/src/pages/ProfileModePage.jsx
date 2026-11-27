@@ -17,8 +17,8 @@ export default function ProfileModePage() {
             <Button type="primary" size="large" block onClick={() => navigate('/login')}>进入普通模式</Button>
           </Card>
           <Card title="残障模式">
-            <Paragraph>直接进入 Project 脑机学习界面，使用脑机画像流程及补充画像问卷。</Paragraph>
-            <Button type="primary" size="large" block onClick={() => navigate('/accessibility')}>进入残障模式</Button>
+            <Paragraph>无需输入，刷脸即可登录/注册，进入脑机学习界面与补充画像问卷。</Paragraph>
+            <Button type="primary" size="large" block onClick={() => navigate('/accessibility/login')}>进入残障模式</Button>
           </Card>
         </div>
       </section>
