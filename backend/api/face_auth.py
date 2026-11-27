@@ -11,6 +11,7 @@
 """
 import time
 from collections import defaultdict, deque
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, UploadFile
@@ -26,9 +27,19 @@ router = APIRouter(prefix="/api/auth", tags=["人脸认证"])
 # 人脸服务地址（服务仅监听本机）
 FACE_SERVICE_URL = "http://127.0.0.1:8100"
 
+# 单张图片大小上限（与人脸服务 MAX_UPLOAD_MB 一致）：读取前先拒，避免大文件占内存再转发
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
 # 内存限流：同用户名 60 秒内最多 5 次人脸登录尝试
 _RATE_WINDOW, _RATE_MAX = 60, 5
 _attempts: dict[str, deque] = defaultdict(deque)
+
+
+def _file_too_large(file: UploadFile) -> bool:
+    try:
+        return file.size is not None and file.size > MAX_UPLOAD_BYTES
+    except Exception:
+        return False
 
 
 def _rate_limited(username: str) -> bool:
@@ -59,6 +70,9 @@ async def face_login(
 
     if _rate_limited(username):
         return {"success": False, "error_code": "rate_limited", "message": "尝试过于频繁，请稍后再试"}
+
+    if _file_too_large(file):
+        return {"success": False, "error_code": "invalid_input", "message": "图片超过 5MB 上限"}
 
     img = await file.read()
     if not img:
@@ -120,7 +134,9 @@ async def face_enroll(
         return {"success": False, "error_code": "not_registered", "message": f"用户 {target} 尚未注册"}
 
     payload = []
-    for f in files:
+    for i, f in enumerate(files, start=1):
+        if _file_too_large(f):
+            return {"success": False, "error_code": "invalid_input", "message": f"第 {i} 张图片超过 5MB 上限"}
         data = await f.read()
         payload.append(("files", (f.filename or "face.jpg", data, f.content_type or "image/jpeg")))
 
@@ -154,7 +170,7 @@ async def face_unbind(
 
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.delete(f"{FACE_SERVICE_URL}/face/enroll/{target}")
+            resp = await client.delete(f"{FACE_SERVICE_URL}/face/enroll/{quote(target, safe='')}")
             return resp.json()
     except (httpx.HTTPError, ValueError):
         return {"success": False, "error_code": "face_service_down", "message": "人脸服务未启动或不可达"}
@@ -165,7 +181,7 @@ async def face_status(username: str):
     """查询用户是否已录入人脸（登录页提示用）"""
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{FACE_SERVICE_URL}/face/status/{username.strip()}")
+            resp = await client.get(f"{FACE_SERVICE_URL}/face/status/{quote(username.strip(), safe='')}")
             return resp.json()
     except (httpx.HTTPError, ValueError):
         return {"enrolled": False, "error_code": "face_service_down"}
